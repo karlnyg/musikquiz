@@ -32,6 +32,7 @@ code{word-break:break-all;color:#1db954}.hide{display:none}input[type=checkbox]{
 <section id="play" class="hide">
 <div id="big">–</div><div id="pos"></div>
 <div id="answer"></div>
+<label>Låt nr (skriv för att hoppa dit)</label><input id="jump" type="number" min="1" inputmode="numeric">
 <button class="main" id="start">Starta</button>
 <div class="row"><button id="prev">Föregående</button><button id="pause">Paus</button><button id="next">Nästa</button></div>
 <button id="reveal">Visa svar</button>
@@ -137,6 +138,7 @@ async function load(){
 }
 function render(){
   $('pos').textContent=`Låt ${i+1} av ${tracks.length}`;
+  $('jump').value=i+1;$('jump').max=tracks.length;
   $('answer').textContent='';$('big').textContent='–';$('pause').textContent='Paus';
 }
 function stopTimer(){clearInterval(tick);tick=null}
@@ -173,6 +175,12 @@ $('refresh').onclick=()=>guard(async()=>{say('');await devices()});
 $('load').onclick=()=>guard(load);
 $('start').onclick=playCurrent;$('pause').onclick=togglePause;
 $('next').onclick=()=>move(1);$('prev').onclick=()=>move(-1);
+$('jump').onchange=()=>{
+  const n=Math.round(+$('jump').value);
+  if(!(n>=1&&n<=tracks.length)){$('jump').value=i+1;return say('Ange ett nummer mellan 1 och '+tracks.length+'.')}
+  const playing=!!tick;run++;stopTimer();paused=false;i=n-1;render();say('');
+  if(playing)guard(pausePlayback);
+};
 $('reveal').onclick=()=>{const t=tracks[i];$('answer').textContent=`${t.artist}\n${t.name}\nAlbumår: ${t.year||'okänt'}`+(t.city?`\nStad: ${t.city}`:'')};
 $('back').onclick=()=>{run++;stopTimer();paused=false;guard(pausePlayback);show('config')};
 $('logout').onclick=()=>{['access','refresh','expires'].forEach(store.del);show('setup')};
