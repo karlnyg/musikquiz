@@ -25,7 +25,7 @@ code{word-break:break-all;color:#1db954}.hide{display:none}input[type=checkbox]{
 <button id="refresh">Uppdatera enheter</button>
 <label>Sekunder per låt</label><input id="secs" type="number" value="15" min="3" max="600">
 <label><input type="checkbox" id="auto" checked> Byt låt automatiskt</label>
-<label>Facit-CSV med stad (valfritt)</label><input id="csv" type="file" accept=".csv,text/csv">
+<label>Facit-CSV (valfritt, välj före Ladda listan)</label><input id="csv" type="file" accept=".csv,text/csv">
 <button class="main" id="load">Ladda listan</button>
 <button id="logout">Logga ut</button>
 </section>
@@ -114,9 +114,9 @@ async function facit(){
   const file=$('csv').files[0];if(!file)return [];
   const [head,...rows]=parseCSV((await file.text()).replace(/^\uFEFF/,''));
   const col=re=>head.findIndex(h=>re.test(h));
-  const a=col(/artist/i),t=col(/track|titel|låt/i),c=col(/stad|city/i);
+  const a=col(/artist/i),t=col(/track|titel|låt/i),c=col(/stad|city/i),y=col(/^\s*(år|year)\s*$/i),l=col(/^\s*(land|country)\s*$/i),fm=col(/^\s*film\s*$/i);
   if(a<0||t<0||c<0)throw new Error('CSV-filen behöver kolumnerna Artist name, Track name och Stad.');
-  return rows.map(r=>({a:norm(r[a]),t:norm(r[t]),city:r[c]}));
+  return rows.filter(r=>r[t]).map(r=>({a:norm(r[a]),t:norm(r[t]),city:r[c],origYear:r[y],land:r[l],film:r[fm]}));
 }
 
 let tracks=[],i=0,total=0,left=0,end=0,tick=null,paused=false,run=0,lock=null;
@@ -130,7 +130,7 @@ async function load(){
     for(const e of page.items){const x=e.item||e.track;if(!x||!x.uri||x.is_local)continue;
       const artist=x.artists?x.artists.map(z=>z.name).join(', '):'';
       const m=cities.find(f=>f.t===norm(x.name)&&norm(artist).includes(f.a));
-      tracks.push({uri:x.uri,name:x.name,artist,year:(x.album?.release_date||'').slice(0,4),city:m?.city})}
+      tracks.push({uri:x.uri,name:x.name,artist,year:(x.album?.release_date||'').slice(0,4),city:m?.city,origYear:m?.origYear,land:m?.land,film:m?.film})}
     if(!page.next)break;
   }
   if(!tracks.length)return say('Inga låtar hittades. Är det din egen lista?');
@@ -181,7 +181,8 @@ $('jump').onchange=()=>{
   const playing=!!tick;run++;stopTimer();paused=false;i=n-1;render();say('');
   if(playing)guard(pausePlayback);
 };
-$('reveal').onclick=()=>{const t=tracks[i];$('answer').textContent=`${t.artist}\n${t.name}\nAlbumår: ${t.year||'okänt'}`+(t.city?`\nStad: ${t.city}`:'')};
+$('reveal').onclick=()=>{const t=tracks[i];const from=[t.city,t.land].filter(Boolean).join(', ');
+  $('answer').textContent=[t.artist,t.name,t.origYear?'År: '+t.origYear:'Albumår: '+(t.year||'okänt'),from&&'Från: '+from,t.film&&'Film: '+t.film].filter(Boolean).join('\n')};
 $('back').onclick=()=>{run++;stopTimer();paused=false;guard(pausePlayback);show('config')};
 $('logout').onclick=()=>{['access','refresh','expires'].forEach(store.del);show('setup')};
 
