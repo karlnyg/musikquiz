@@ -66,15 +66,32 @@ async function api(path,opt={}){
   if(!r.ok){
     let m='';try{m=(await r.json()).error.message}catch(e){}
     const hint={403:'Kontrollera Premium, och att listan är din egen.',404:'Hittar ingen aktiv enhet eller lista. Öppna Spotify och uppdatera enheter.',429:'För många anrop, vänta en stund.'}[r.status]||'';
-    throw new Error('Fel '+r.status+'. '+hint+' '+m);
+    throw Object.assign(new Error('Fel '+r.status+'. '+hint+' '+m),{status:r.status});
   }
   const t=await r.text();try{return t?JSON.parse(t):null}catch(e){return null}
 }
 
 async function devices(){
   const d=(await api('/me/player/devices')).devices.filter(x=>x.id&&!x.is_restricted);
-  $('devices').replaceChildren(...d.map(x=>new Option(x.name,x.id,x.is_active,x.is_active)));
+  const want=deviceName();
+  const pick=d.find(x=>x.name===want)||d.find(x=>x.is_active)||d[0];
+  $('devices').replaceChildren(...d.map(x=>new Option(x.name,x.id,x===pick,x===pick)));
   if(!d.length)say('Ingen enhet hittad. Öppna Spotify, spela något kort och tryck Uppdatera.');
+}
+function deviceName(){return $('devices').selectedOptions[0]?.text||store.get('device')||''}
+// Spotify på iOS somnar och kan få nytt enhets-id: hämta listan på nytt och försök igen.
+async function player(path,opt){
+  const want=deviceName();if(want)store.set('device',want);
+  try{return await api(path+dev(),opt)}catch(e){if(e.status!==404)throw e}
+  for(const wait of [300,1500]){
+    await new Promise(r=>setTimeout(r,wait));
+    const d=(await api('/me/player/devices')).devices.filter(x=>x.id&&!x.is_restricted);
+    const x=d.find(y=>y.name===want)||d.find(y=>y.is_active);
+    if(!x)continue;
+    $('devices').replaceChildren(...d.map(y=>new Option(y.name,y.id,y===x,y===x)));
+    try{return await api(path+dev(),opt)}catch(e){if(e.status!==404)throw e}
+  }
+  throw new Error('Spotify har somnat. Öppna Spotify-appen, gå tillbaka hit och tryck Starta.');
 }
 async function playlists(){
   const l=(await api('/me/playlists?limit=50')).items.filter(Boolean);
@@ -101,7 +118,7 @@ async function facit(){
   return rows.map(r=>({a:norm(r[a]),t:norm(r[t]),city:r[c]}));
 }
 
-let tracks=[],i=0,left=0,end=0,tick=null,paused=false,run=0,lock=null;
+let tracks=[],i=0,total=0,left=0,end=0,tick=null,paused=false,run=0,lock=null;
 async function load(){
   const link=$('link').value.trim();
   const id=link?(link.match(/playlist[\/:]([A-Za-z0-9]+)/)||[])[1]:$('lists').value;
@@ -130,7 +147,7 @@ function countdown(ms){
   tick=setInterval(step,200);step();
 }
 const dev=()=>'?device_id='+encodeURIComponent($('devices').value);
-const pausePlayback=()=>api('/me/player/pause'+dev(),{method:'PUT'});
+const pausePlayback=()=>player('/me/player/pause',{method:'PUT'});
 async function done(){
   if($('auto').checked&&i<tracks.length-1){i++;await playCurrent()}
   else{run++;await guard(pausePlayback);if(i===tracks.length-1)say('Sista låten är spelad.')}
@@ -138,15 +155,15 @@ async function done(){
 async function playCurrent(){
   const me=++run;stopTimer();paused=false;render();say('');
   await guard(async()=>{
-    await api('/me/player/play'+dev(),{method:'PUT',body:JSON.stringify({uris:[tracks[i].uri],position_ms:0})});
+    await player('/me/player/play',{method:'PUT',body:JSON.stringify({uris:[tracks[i].uri],position_ms:0})});
     if(me!==run)return;
-    countdown(Math.max(3,+$('secs').value||15)*1000);
+    total=Math.max(3,+$('secs').value||15)*1000;countdown(total);
   });
   try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
 }
 async function togglePause(){
   if(!paused&&tick){run++;stopTimer();paused=true;$('pause').textContent='Fortsätt';await guard(pausePlayback)}
-  else if(paused){const me=++run;await guard(async()=>{await api('/me/player/play'+dev(),{method:'PUT'});if(me!==run)return;paused=false;$('pause').textContent='Paus';countdown(left)})}
+  else if(paused){const me=++run;await guard(async()=>{await player('/me/player/play',{method:'PUT',body:JSON.stringify({uris:[tracks[i].uri],position_ms:Math.max(0,total-left)})});if(me!==run)return;paused=false;$('pause').textContent='Paus';countdown(left)})}
 }
 function move(d){const n=i+d;if(n<0||n>=tracks.length)return;i=n;playCurrent()}
 async function guard(fn){try{await fn()}catch(e){say(e.message)}}
